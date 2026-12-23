@@ -61,3 +61,4 @@ jobs:
           path: ${{ runner.temp }}/pzios-artifact/**
           if-no-files-found: error
           include-hidden-files: true
+          retention-days: 1
