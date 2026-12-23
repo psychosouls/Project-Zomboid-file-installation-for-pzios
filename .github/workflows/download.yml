@@ -1,0 +1,63 @@
+name: Download Steam Files
+
+on:
+  workflow_dispatch:
+    inputs:
+      steam_username:
+        description: 'Steam account username'
+        required: true
+        type: string
+      steam_guard_code:
+        description: 'Enter 5-Digit Steam Guard Code'
+        required: true
+        type: string
+
+jobs:
+  download:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Setup SteamCMD
+        id: setup-steamcmd
+        uses: Lordfirespeed/setup-steamcmd@e795a2e9425f06fea74de0a691d4e07a8d728522
+
+      - name: Download Game Files
+        env:
+          STEAM_USERNAME: ${{ inputs.steam_username }}
+          STEAM_PASSWORD: ${{ secrets.STEAM_PASSWORD }}
+          STEAM_GUARD_CODE: ${{ inputs.steam_guard_code }}
+          STEAMCMD_DIR: ${{ steps.setup-steamcmd.outputs.directory }}
+        run: |
+          if [[ -z "$STEAM_PASSWORD" ]]; then
+            echo "::error::Set the STEAM_PASSWORD repository secret before running this workflow."
+            exit 1
+          fi
+
+          steamcmd +@ShutdownOnFailedCommand 1 +login "$STEAM_USERNAME" "$STEAM_PASSWORD" "$STEAM_GUARD_CODE" +download_depot 108600 108602 2530924131936452542 +quit
+
+          depot_dir="$(find "$STEAMCMD_DIR" -type d -print |
+            grep -E '[/\\]app_108600[/\\]depot_108602$' |
+            head -n 1 || true)"
+
+          if [[ -z "$depot_dir" ]]; then
+            echo "::error::Could not locate the downloaded Project Zomboid depot."
+            find "$STEAMCMD_DIR" -type d -print | grep 'depot_108602' || true
+            exit 1
+          fi
+
+          mkdir -p "$RUNNER_TEMP/pzios-artifact"
+          mv "$depot_dir" "$RUNNER_TEMP/pzios-artifact/pz_files"
+
+      - name: Prepare files for pziOS
+        run: |
+          if ! find "$RUNNER_TEMP/pzios-artifact/pz_files" -name projectzomboid.jar -print -quit | grep -q .; then
+            echo "::error::Project Zomboid files were not found in the SteamCMD download."
+            exit 1
+          fi
+
+      - name: Upload pziOS game files
+        uses: actions/upload-artifact@v4
+        with:
+          name: pzios-game-files
+          path: ${{ runner.temp }}/pzios-artifact/**
+          if-no-files-found: error
+          include-hidden-files: true
